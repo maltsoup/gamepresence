@@ -1,0 +1,13 @@
+*.iml
+.gradle/
+build/
+local.properties
+.idea/
+.kotlin/
+captures/
+*.apk
+
+# Local signing material and the proprietary Discord SDK are never published.
+keystore.properties
+keystore/
+app/libs/*.aar

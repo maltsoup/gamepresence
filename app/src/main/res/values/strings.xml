@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GamePresence</string>
+    <string name="service_description">Detects games you open and publishes them to Discord.</string>
+    <string name="channel_name">Detection</string>
+</resources>
