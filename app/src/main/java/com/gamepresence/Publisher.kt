@@ -16,6 +16,9 @@ interface Publisher {
     fun publish(game: GameInfo)
     fun clear()
     fun stop()
+
+    /** True when presence can actually be published for this game. */
+    fun canPublish(game: GameInfo): Boolean
 }
 
 object PublisherFactory {

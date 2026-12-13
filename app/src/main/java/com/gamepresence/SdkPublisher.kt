@@ -110,6 +110,9 @@ class SdkPublisher(
         status = if (cleared) "idle" else "clear not supported"
     }
 
+    override fun canPublish(game: GameInfo): Boolean =
+        overrideAppId != null || game.discordId != null
+
     override fun stop() {
         client?.let {
             call(it, "disconnect", emptyList())

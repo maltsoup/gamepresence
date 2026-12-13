@@ -34,9 +34,19 @@ strategy/RPG catalogue.
 
 Games Discord does not track (`Brawl Stars`, `Wild Rift`, `Pokemon GO`, `Subway
 Surfers`, `8 Ball Pool`, ...) have no id to borrow. Those rows are marked
-**no Discord app** in the Games list and stay in preview mode unless you paste an
-application id of your own in the Discord card — that one id then covers every
-remaining game, because `Activity.SetName()` overrides the title.
+**needs an app id** and stay in preview mode unless you paste an application id of
+your own — that one id then covers every remaining game, because
+`Activity.SetName()` overrides the title.
+
+With OAuth linking (next release) the catalogue stops mattering entirely: presence
+is published as you, under one application of your own, so **every** game works,
+including ones absent from every list.
+
+### Custom names
+
+Long-press any tracked game to rename it, and adding an app from the picker asks for
+a name before saving. Any text is accepted, so an app that appears in no game list
+still publishes a line of your choosing.
 
 ## Setup
 

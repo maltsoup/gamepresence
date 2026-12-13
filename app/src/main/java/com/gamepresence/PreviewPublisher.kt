@@ -37,4 +37,7 @@ class PreviewPublisher(
     }
 
     override fun stop() = Unit
+
+    override fun canPublish(game: GameInfo): Boolean =
+        overrideAppId != null || game.discordId != null
 }

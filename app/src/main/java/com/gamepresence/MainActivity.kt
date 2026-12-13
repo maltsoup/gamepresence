@@ -162,7 +162,7 @@ class MainActivity : Activity() {
         gamesHeader.addView(add)
         gamesCard.addView(gamesHeader)
         gamesCard.addView(
-            Ui.text(this, "Anything listed here is published when it comes to the front.", 12f, Ui.DIM)
+            Ui.text(this, "Published when it comes to the front. Long-press to rename.", 12f, Ui.DIM)
                 .apply { setPadding(0, dp(6f), 0, dp(6f)) }
         )
         gamesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -341,9 +341,10 @@ class MainActivity : Activity() {
 
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(Ui.text(this, game.name, 14f, Ui.TEXT))
-        val subtitle = if (game.discordId == null) "${app.pkg} · no Discord app" else app.pkg
+        val publishable = App.publisher.canPublish(game)
+        val subtitle = if (publishable) app.pkg else "${app.pkg} · needs an app id"
         column.addView(
-            Ui.text(this, subtitle, 10f, if (game.discordId == null) Ui.AMBER else Ui.MUTED, mono = true)
+            Ui.text(this, subtitle, 10f, if (publishable) Ui.MUTED else Ui.AMBER, mono = true)
         )
         row.addView(column, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(12f) })
 
@@ -362,23 +363,42 @@ class MainActivity : Activity() {
         row.addView(toggle)
 
         row.setOnLongClickListener {
-            renameDialog(game)
+            nameDialog(game.pkg, game.name)
             true
         }
         return row
     }
 
-    private fun renameDialog(game: GameInfo) {
+    /**
+     * Names an app as a game. Any text is accepted, so a game that is in no list
+     * anywhere still gets a presence line of your choosing.
+     */
+    private fun nameDialog(pkg: String, initial: String) {
         val input = EditText(this).apply {
-            setText(game.name)
+            setText(initial)
             setTextColor(Ui.TEXT)
+            setSelection(text.length)
+            inputType = InputType.TYPE_CLASS_TEXT
         }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), 0, dp(20f), 0)
+        }
+        box.addView(
+            Ui.text(this, "Shown to your friends as “Playing …”.", 12f, Ui.DIM)
+                .apply { setPadding(0, 0, 0, dp(8f)) }
+        )
+        box.addView(input)
+
         AlertDialog.Builder(this)
-            .setTitle("Display name")
-            .setView(input)
+            .setTitle("Game name")
+            .setView(box)
             .setPositiveButton("Save") { _, _ ->
                 val value = input.text.toString().trim()
-                if (value.isNotEmpty()) App.prefs.setUserGame(game.pkg, value)
+                if (value.isNotEmpty()) {
+                    App.prefs.setUserGame(pkg, value)
+                    App.log.add("Tracking $value ($pkg)")
+                }
                 refreshGames()
             }
             .setNegativeButton("Cancel", null)
@@ -430,10 +450,8 @@ class MainActivity : Activity() {
                     column.addView(Ui.text(this, app.pkg, 10f, Ui.MUTED, mono = true))
                     row.addView(column, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(10f) })
                     row.setOnClickListener {
-                        App.prefs.setUserGame(app.pkg, app.label)
-                        App.log.add("Added ${app.label} (${app.pkg})")
                         dialog.dismiss()
-                        refreshGames()
+                        nameDialog(app.pkg, app.label)
                     }
                     list.addView(row)
                 }
