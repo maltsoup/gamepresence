@@ -113,13 +113,17 @@ class MainActivity : Activity() {
 
         // Discord
         val discordCard = Ui.card(this)
-        discordCard.addView(Ui.text(this, "DISCORD", 10f, Ui.MUTED, bold = true))
+        discordCard.addView(Ui.text(this, "DISCORD APPLICATION", 10f, Ui.MUTED, bold = true))
         discordCard.addView(
-            Ui.text(this, "Application id from discord.com/developers. Without it the app runs in preview mode.", 12f, Ui.DIM)
-                .apply { setPadding(0, dp(8f), 0, dp(10f)) }
+            Ui.text(
+                this,
+                "Optional. Games Discord already tracks are published under their own application, " +
+                    "so nothing is needed here. Set an id only to publish everything under one app of your own.",
+                12f, Ui.DIM
+            ).apply { setPadding(0, dp(8f), 0, dp(10f)) }
         )
         appIdField = EditText(this).apply {
-            hint = "e.g. 123456789012345678"
+            hint = "optional application id"
             setText(App.prefs.appId)
             inputType = InputType.TYPE_CLASS_NUMBER
             setTextColor(Ui.TEXT)
@@ -128,20 +132,23 @@ class MainActivity : Activity() {
             setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
         }
         discordCard.addView(appIdField)
-        val saveId = Ui.button(this, "Save id", filled = false)
+        val idRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val saveId = Ui.button(this, "Save", filled = false)
         saveId.setOnClickListener {
-            val value = appIdField.text.toString().trim()
-            App.prefs.appId = value
-            App.rebuildPublisher()
-            App.log.add("Publisher → ${App.publisher.name}")
-            if (DetectService.alive) {
-                DetectService.stop(this)
-                DetectService.start(this)
-            }
-            refreshStatus()
+            applyAppId(appIdField.text.toString().trim())
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
         }
-        discordCard.addView(saveId, marginTop(10f))
+        val clearId = Ui.button(this, "Clear", filled = false, tint = Ui.DIM).apply {
+            setTextColor(Ui.DIM)
+            setOnClickListener {
+                appIdField.setText("")
+                applyAppId("")
+                Toast.makeText(this@MainActivity, "Using per-game apps", Toast.LENGTH_SHORT).show()
+            }
+        }
+        idRow.addView(saveId, LinearLayout.LayoutParams(0, WRAP, 1f))
+        idRow.addView(clearId, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(10f) })
+        discordCard.addView(idRow, marginTop(10f))
         root.addView(discordCard, marginTop(14f))
 
         // Games
@@ -274,6 +281,17 @@ class MainActivity : Activity() {
         return parts.joinToString(" · ")
     }
 
+    private fun applyAppId(value: String) {
+        App.prefs.appId = value
+        App.rebuildPublisher()
+        App.log.add("Publisher → ${App.publisher.name}")
+        if (DetectService.alive) {
+            DetectService.stop(this)
+            DetectService.start(this)
+        }
+        refreshStatus()
+    }
+
     private fun refreshPermissions() {
         val usage = UsageAccess.has(this)
         val notifications = Build.VERSION.SDK_INT < 33 ||
@@ -323,7 +341,10 @@ class MainActivity : Activity() {
 
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(Ui.text(this, game.name, 14f, Ui.TEXT))
-        column.addView(Ui.text(this, app.pkg, 10f, Ui.MUTED, mono = true))
+        val subtitle = if (game.discordId == null) "${app.pkg} · no Discord app" else app.pkg
+        column.addView(
+            Ui.text(this, subtitle, 10f, if (game.discordId == null) Ui.AMBER else Ui.MUTED, mono = true)
+        )
         row.addView(column, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(12f) })
 
         val toggle = Switch(this).apply {

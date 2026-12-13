@@ -4,6 +4,8 @@ data class GameInfo(
     val pkg: String,
     val name: String,
     val builtin: Boolean,
+    /** Discord application id, when Discord already knows this game. */
+    val discordId: String? = null,
 )
 
 /**

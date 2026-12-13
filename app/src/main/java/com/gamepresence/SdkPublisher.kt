@@ -1,32 +1,25 @@
 package com.gamepresence
 
-import com.gamepresence.GameInfo
-import com.gamepresence.Publisher
-import com.gamepresence.RingLog
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 
 /**
- * Talks to the Discord Social SDK that ships as `app/libs/discord-social-sdk.aar`.
+ * Publishes presence through the Discord Social SDK (`app/libs/discord-social-sdk.aar`).
  *
- * The SDK is distributed as a binary from the Discord Developer Portal, so its
- * exact Java surface is not pinned here at compile time — every call goes
- * through reflection and every failure is logged with the class and method that
- * was attempted. That keeps the project building with or without the AAR, and
- * makes the last mile (finishing the adapter once you have the AAR) a matter of
- * reading the log instead of guessing.
+ * No developer account is involved: every game Discord already tracks has its own
+ * registered application, so presence is published under that id and Discord draws
+ * the real name and artwork. [DiscordCatalog] holds that map.
  *
- * The flow mirrors Discord's documented "Rich Presence without authentication":
+ * An application id entered in the app wins over the catalogue, which is how you
+ * publish everything under a single app of your own instead.
  *
- *     Client client = new Client();
- *     client.SetApplicationId(APP_ID);
- *     Activity a = new Activity();
- *     a.SetType(ActivityTypes.Playing);
- *     a.SetName("Clash Royale");
- *     client.UpdateRichPresence(a, callback);
+ * The SDK ships as a binary, so its Java surface is not pinned at compile time —
+ * calls go through reflection and every failure is logged with the method that was
+ * attempted. That keeps the project building without the AAR and turns the last
+ * mile into reading the log instead of guessing.
  */
-class SdkPublisher private constructor(
-    private val appId: String,
+class SdkPublisher(
+    private val overrideAppId: String?,
     private val log: RingLog,
 ) : Publisher {
 
@@ -35,6 +28,7 @@ class SdkPublisher private constructor(
         private set
 
     private var client: Any? = null
+    private var clientAppId: String? = null
     private var activityClass: Class<*>? = null
     private var timestampsClass: Class<*>? = null
     private var platformClass: Class<*>? = null
@@ -42,41 +36,32 @@ class SdkPublisher private constructor(
 
     override fun start() {
         try {
-            val clientClass = Class.forName("com.discord.socialsdk.Client")
+            Class.forName("com.discord.socialsdk.Client")
             activityClass = Class.forName("com.discord.socialsdk.Activity")
             timestampsClass = optional("com.discord.socialsdk.ActivityTimestamps")
             platformClass = optional("com.discord.socialsdk.ActivityGamePlatforms")
-
-            val c = newClient(clientClass) ?: run {
-                status = "could not construct Client"
-                log.add("SDK: could not construct Client — tried () , (long) and (String)")
-                return
+            status = if (overrideAppId != null) {
+                "ready · own app $overrideAppId"
+            } else {
+                "ready · per-game apps"
             }
-            val idSet = call(c, "setApplicationId", listOf(appId.toLong())) ||
-                call(c, "setApplicationId", listOf(appId))
-            if (!idSet) {
-                status = "setApplicationId not found"
-                log.add("SDK: Client has no usable setApplicationId — dumping methods")
-                dump(clientClass, "Client")
-                return
-            }
-            client = c
-            status = "ready"
-            log.add("SDK: client ready for application $appId")
+            log.add("SDK: loaded, ${status.removePrefix("ready · ")}")
         } catch (t: Throwable) {
-            status = "unavailable (${t.javaClass.simpleName})"
-            log.add("SDK: $status ${t.message ?: ""}")
+            status = "SDK missing (${t.javaClass.simpleName})"
+            log.add("SDK: $status")
         }
     }
 
     override fun publish(game: GameInfo) {
-        val c = client
-        if (c == null) {
-            status = "not connected"
-            log.add("SDK: publish skipped for ${game.name}, client missing")
+        val appId = overrideAppId ?: game.discordId
+        if (appId == null) {
+            status = "no Discord app for ${game.name}"
+            log.add("SDK: ${game.name} has no Discord application — add an id in Settings to publish it")
             return
         }
-        if (lastPublished == game.pkg) return
+        if (lastPublished == "${game.pkg}@$appId") return
+        if (!ensureClient(appId)) return
+
         try {
             val a = activityClass?.getDeclaredConstructor()?.newInstance() ?: run {
                 status = "Activity not constructible"
@@ -84,73 +69,87 @@ class SdkPublisher private constructor(
             }
 
             if (!call(a, "setType", listOf("Playing"))) call(a, "setType", listOf(0))
-            if (!call(a, "setName", listOf(game.name))) {
-                log.add("SDK: setName missing, title will fall back to the app name")
-            }
+            call(a, "setName", listOf(game.name))
             call(a, "setDetails", listOf(game.name))
             if (!call(a, "setState", listOf("Android"))) call(a, "setState", listOf("Mobile"))
             platformClass?.let { pc ->
-                val android = enumValue(pc, "Android")
-                if (android != null) call(a, "setSupportedPlatforms", listOf(android))
+                enumValue(pc, "Android")?.let { call(a, "setSupportedPlatforms", listOf(it)) }
             }
             timestampsClass?.let { tc ->
-                val ts = runCatching { tc.getDeclaredConstructor().newInstance() }.getOrNull()
-                if (ts != null) {
+                runCatching { tc.getDeclaredConstructor().newInstance() }.getOrNull()?.let { ts ->
                     call(ts, "setStart", listOf(System.currentTimeMillis() / 1000))
                     call(a, "setTimestamps", listOf(ts))
                 }
             }
 
-            val sent = call(c, "updateRichPresence", listOf(a, CALLBACK)) ||
-                call(c, "updateRichPresence", listOf(a))
+            val sent = call(client, "updateRichPresence", listOf(a, CALLBACK)) ||
+                call(client, "updateRichPresence", listOf(a))
             if (sent) {
-                lastPublished = game.pkg
+                lastPublished = "${game.pkg}@$appId"
                 status = "showing ${game.name}"
-                log.add("SDK → Playing ${game.name}  (${game.pkg})")
+                log.add("SDK → ${game.name} as app $appId")
             } else {
                 status = "updateRichPresence not found"
-                log.add("SDK: no updateRichPresence(Activity, ...) on Client — dumping methods")
+                log.add("SDK: no updateRichPresence(Activity, …) — dumping methods")
                 activityClass?.let { dump(it, "Activity") }
                 client?.let { dump(it.javaClass, "Client") }
             }
         } catch (t: Throwable) {
             status = "publish failed (${t.javaClass.simpleName})"
-            log.add("SDK: publish failed for ${game.name}: ${t.message ?: t}")
+            log.add("SDK: ${game.name} failed: ${t.message ?: t}")
         }
     }
 
     override fun clear() {
         val c = client ?: return
         lastPublished = null
-        val cleared = call(c, "clearRichPresence", emptyList()) ||
-            run {
-                val a = activityClass?.getDeclaredConstructor()?.newInstance() ?: return@run false
-                call(c, "updateRichPresence", listOf(a, CALLBACK)) ||
-                    call(c, "updateRichPresence", listOf(a))
-            }
+        val cleared = call(c, "clearRichPresence", emptyList()) || run {
+            val a = activityClass?.getDeclaredConstructor()?.newInstance() ?: return@run false
+            call(c, "updateRichPresence", listOf(a, CALLBACK)) || call(c, "updateRichPresence", listOf(a))
+        }
         status = if (cleared) "idle" else "clear not supported"
-        log.add("SDK → cleared presence${if (cleared) "" else " (no clear method)"}")
     }
 
     override fun stop() {
-        val c = client ?: return
-        call(c, "disconnect", emptyList())
-        call(c, "stop", emptyList())
+        client?.let {
+            call(it, "disconnect", emptyList())
+            call(it, "stop", emptyList())
+        }
         client = null
+        clientAppId = null
     }
 
-    // ── Reflection plumbing ───────────────────────────────────────────────────
+    // ── Client lifecycle ──────────────────────────────────────────────────────
+
+    /** The application id can change with every game, so the client is rebuilt. */
+    private fun ensureClient(appId: String): Boolean {
+        if (client != null && clientAppId == appId) return true
+        stop()
+        val cls = runCatching { Class.forName("com.discord.socialsdk.Client") }.getOrNull() ?: return false
+        val c = newClient(cls) ?: run {
+            log.add("SDK: could not construct Client")
+            return false
+        }
+        val idSet = call(c, "setApplicationId", listOf(appId.toLong())) ||
+            call(c, "setApplicationId", listOf(appId))
+        if (!idSet) {
+            log.add("SDK: Client has no usable setApplicationId — dumping methods")
+            dump(cls, "Client")
+            return false
+        }
+        client = c
+        clientAppId = appId
+        return true
+    }
 
     private fun newClient(cls: Class<*>): Any? {
         runCatching { return cls.getDeclaredConstructor().newInstance() }
-        runCatching {
-            return cls.getDeclaredConstructor(Long::class.javaPrimitiveType).newInstance(appId.toLong())
-        }
-        runCatching {
-            return cls.getDeclaredConstructor(String::class.java).newInstance(appId)
-        }
+        runCatching { return cls.getDeclaredConstructor(Long::class.javaPrimitiveType).newInstance((clientAppId ?: "0").toLong()) }
+        runCatching { return cls.getDeclaredConstructor(String::class.java).newInstance(clientAppId ?: "0") }
         return null
     }
+
+    // ── Reflection plumbing ───────────────────────────────────────────────────
 
     private fun optional(name: String): Class<*>? = runCatching { Class.forName(name) }.getOrNull()
 
@@ -159,7 +158,6 @@ class SdkPublisher private constructor(
             .filter { it.name == methodName && it.parameterCount == argc }
             .distinctBy { it.parameterTypes.joinToString(",") { p -> p.name } }
 
-    /** Calls the first overload whose parameters can accept [args]. */
     private fun call(target: Any?, methodName: String, args: List<Any?>): Boolean {
         if (target == null) return false
         for (m in candidates(target, methodName, args.size)) {
@@ -175,17 +173,16 @@ class SdkPublisher private constructor(
                 m.invoke(target, *coerced.toTypedArray())
                 return true
             } catch (t: Throwable) {
-                log.add("SDK: ${methodName} threw ${t.cause?.javaClass?.simpleName ?: t.javaClass.simpleName}: ${t.cause?.message ?: t.message}")
+                val cause = t.cause ?: t
+                log.add("SDK: $methodName threw ${cause.javaClass.simpleName}: ${cause.message}")
             }
         }
         return false
     }
 
     private fun coerce(type: Class<*>, value: Any?): Any? {
-        if (value == FAILED) return FAILED
-        if (value === CALLBACK) {
-            return if (type.isInterface) proxyFor(type) else null
-        }
+        if (value === FAILED) return FAILED
+        if (value === CALLBACK) return if (type.isInterface) proxyFor(type) else null
         if (value == null) return if (type.isPrimitive) FAILED else null
         if (type.isInstance(value)) return value
 
@@ -218,10 +215,7 @@ class SdkPublisher private constructor(
             }
         }
         if (type == java.lang.Double.TYPE || type == java.lang.Double::class.java) {
-            return when (value) {
-                is Number -> value.toDouble()
-                else -> FAILED
-            }
+            return if (value is Number) value.toDouble() else FAILED
         }
         if (type.isAssignableFrom(String::class.java)) return value.toString()
         return FAILED
@@ -251,9 +245,7 @@ class SdkPublisher private constructor(
             cls.declaredMethods
                 .map { "${it.name}(${it.parameterTypes.joinToString(",") { p -> p.simpleName }})" }
                 .filter { it.contains("resence", true) || it.contains("ctivity", true) || it.contains("pplication", true) }
-                .distinct()
-                .sorted()
-                .take(30)
+                .distinct().sorted().take(30)
         }.getOrElse { listOf("dump failed: ${it.message}") }
         log.add("SDK[$label] ${names.joinToString("  ")}")
     }
@@ -262,10 +254,6 @@ class SdkPublisher private constructor(
         private val FAILED = Any()
         private val CALLBACK = Any()
 
-        fun create(appId: String, log: RingLog): SdkPublisher? {
-            val present = runCatching { Class.forName("com.discord.socialsdk.Client") }.isSuccess
-            if (!present) return null
-            return SdkPublisher(appId, log).also { it.start() }
-        }
+        fun available(): Boolean = runCatching { Class.forName("com.discord.socialsdk.Client") }.isSuccess
     }
 }

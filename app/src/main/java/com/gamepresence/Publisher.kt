@@ -21,18 +21,18 @@ interface Publisher {
 object PublisherFactory {
 
     fun create(context: Context, prefs: Prefs, log: RingLog): Publisher {
-        val appId = prefs.appId
-        if (appId.isBlank()) {
-            log.add("Publisher: no Discord application id set — preview mode")
-            return PreviewPublisher(log)
+        val raw = prefs.appId.trim()
+        val override = raw.takeIf { it.isNotEmpty() }?.takeIf { candidate ->
+            val value = candidate.toLongOrNull()
+            val valid = value != null && value > 0
+            if (!valid) log.add("Publisher: '$candidate' is not a valid application id — ignoring it")
+            valid
         }
-        if (!appId.toLongOrNull().let { it != null && it > 0 }) {
-            log.add("Publisher: application id is not numeric — preview mode")
-            return PreviewPublisher(log)
+
+        if (!SdkPublisher.available()) {
+            log.add("Publisher: Social SDK not bundled — preview mode")
+            return PreviewPublisher(log, override)
         }
-        val sdk = SdkPublisher.create(appId, log)
-        if (sdk != null) return sdk
-        log.add("Publisher: Social SDK not found in the APK — preview mode")
-        return PreviewPublisher(log)
+        return SdkPublisher(override, log).also { it.start() }
     }
 }
