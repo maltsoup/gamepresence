@@ -59,6 +59,9 @@ still publishes a line of your choosing.
 
 Nothing else. The application id field is optional.
 
+If the Discord card reports that this build has no Social SDK, that is the build, not a
+misconfiguration: detection is live, publishing is not. See the next section.
+
 ## The one manual step: the Social SDK
 
 `app/libs/discord-social-sdk.aar` is not in this repo. Discord ships it as a binary

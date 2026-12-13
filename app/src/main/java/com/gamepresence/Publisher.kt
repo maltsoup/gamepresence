@@ -33,7 +33,7 @@ object PublisherFactory {
         }
 
         if (!SdkPublisher.available()) {
-            log.add("Publisher: Social SDK not bundled — preview mode")
+            log.add("Publisher: no Discord SDK in this build — detecting only")
             return PreviewPublisher(log, override)
         }
         return SdkPublisher(override, log).also { it.start() }

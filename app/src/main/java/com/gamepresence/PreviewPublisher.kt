@@ -12,12 +12,12 @@ class PreviewPublisher(
     private val overrideAppId: String? = null,
 ) : Publisher {
 
-    override val name: String = "Preview"
-    override var status: String = "SDK not bundled — nothing is sent"
+    override val name: String = "Detection only"
+    override var status: String = "nothing sent — no SDK in this build"
         private set
 
     override fun start() {
-        log.add("Publisher: preview mode active")
+        log.add("Publisher: detection only — this build has no Discord SDK")
     }
 
     override fun publish(game: GameInfo) {

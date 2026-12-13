@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private lateinit var stopButton: TextView
     private lateinit var permissionNote: TextView
     private lateinit var appIdField: EditText
+    private lateinit var discordNote: TextView
 
     private var allApps: List<InstalledApp> = emptyList()
 
@@ -114,14 +115,8 @@ class MainActivity : Activity() {
         // Discord
         val discordCard = Ui.card(this)
         discordCard.addView(Ui.text(this, "DISCORD APPLICATION", 10f, Ui.MUTED, bold = true))
-        discordCard.addView(
-            Ui.text(
-                this,
-                "Optional. Games Discord already tracks are published under their own application, " +
-                    "so nothing is needed here. Set an id only to publish everything under one app of your own.",
-                12f, Ui.DIM
-            ).apply { setPadding(0, dp(8f), 0, dp(10f)) }
-        )
+        discordNote = Ui.text(this, "", 12f, Ui.AMBER).apply { setPadding(0, dp(8f), 0, dp(10f)) }
+        discordCard.addView(discordNote)
         appIdField = EditText(this).apply {
             hint = "optional application id"
             setText(App.prefs.appId)
@@ -210,9 +205,6 @@ class MainActivity : Activity() {
             openUsageAccess()
             return
         }
-        if (App.prefs.appId.isBlank()) {
-            Toast.makeText(this, "Set a Discord application id first", Toast.LENGTH_LONG).show()
-        }
         DetectService.start(this)
         App.prefs.detectionEnabled = true
         statusTitle.postDelayed({ refreshStatus() }, 300)
@@ -267,6 +259,7 @@ class MainActivity : Activity() {
             else -> "Idle"
         }
         statusDetail.text = statusLine(running)
+        refreshDiscordNote()
         startButton.isEnabled = !running
         startButton.alpha = if (running) 0.4f else 1f
         stopButton.isEnabled = running
@@ -279,6 +272,25 @@ class MainActivity : Activity() {
         if (!running) parts.add("detection off")
         if (!UsageAccess.has(this)) parts.add("usage access missing")
         return parts.joinToString(" · ")
+    }
+
+    /**
+     * Says, in plain words, whether this build can reach Discord at all. The SDK is a
+     * binary that has to be compiled in, so a build without it detects games but sends
+     * nothing — better to state that than to leave a status line to be interpreted.
+     */
+    private fun refreshDiscordNote() {
+        if (!::discordNote.isInitialized) return
+        val bundled = SdkPublisher.available()
+        discordNote.text = if (bundled) {
+            "Presence is sent through the Discord app already signed in on this phone. " +
+                "An application id is optional: games Discord tracks use their own."
+        } else {
+            "This build was compiled without Discord's Social SDK, so nothing reaches Discord yet. " +
+                "Detection is live and the Publisher line above names the application each game would " +
+                "use. No application id is needed; only the SDK archive is missing."
+        }
+        discordNote.setTextColor(if (bundled) Ui.DIM else Ui.AMBER)
     }
 
     private fun applyAppId(value: String) {
